@@ -80,7 +80,7 @@ out
 
 # Nuxt.js build / generate output
 .nuxt
-dist
+# Compiled distributable is committed after local reproducible build.
 .output
 
 # Gatsby files

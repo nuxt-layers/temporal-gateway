@@ -16,5 +16,10 @@ jobs:
           package-manager-cache: false
       - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm install --frozen-lockfile
       - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm typecheck
-      - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm build
+      - name: Verify reproducible compiled exports
+        run: |
+          npm exec --yes --package=corepack@0.36.0 -- corepack pnpm build
+          git ls-files --error-unmatch dist/index.js dist/index.d.ts dist/temporal.js dist/temporal.d.ts
+          git diff --exit-code -- dist
+          test -z "$(git status --porcelain -- dist)"
       - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm test
