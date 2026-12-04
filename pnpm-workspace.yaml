@@ -1,0 +1,7 @@
+# Explicit build-script approvals matching the infrastructure Temporal acceptance harness.
+packages:
+  - '.'
+allowBuilds:
+  '@swc/core': true
+  esbuild: true
+  protobufjs: true
