@@ -116,3 +116,12 @@ export class Gateway {
   }
   async close():Promise<void>{this.#closed=true;try{await this.provider.close();}catch{throw new Error('Gateway close incomplete');}}
 }
+
+/** Technical attempt context; the registered owner retains business authority. */
+export interface ActivityAttempt {
+  readonly attempt: number;
+  readonly heartbeatDetails: unknown;
+  readonly cancellationSignal: AbortSignal;
+  heartbeat(checkpoint: unknown): void;
+}
+export type ActivityHandler = (attempt: ActivityAttempt, ...args: unknown[]) => Promise<unknown>;
