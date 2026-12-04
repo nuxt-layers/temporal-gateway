@@ -7,6 +7,7 @@ function validContext(c) {
     return !!c && !!c.scope && id(c.scope.owner) && id(c.scope.tenant) && id(c.scope.resource)
         && integer(c.revision, 1, Number.MAX_SAFE_INTEGER) && id(c.correlation) && id(c.operationId);
 }
+const instant = (v) => typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.000Z$/.test(v) && Number.isFinite(Date.parse(v)) && new Date(v).toISOString() === v;
 function normalise(o) {
     if (!o || typeof o !== 'object')
         return null;
@@ -22,7 +23,13 @@ function normalise(o) {
             return id(o.handler) && id(o.queue) && id(o.payloadRef) && integer(o.timeoutMs, 1000, 86400000)
                 && integer(o.intervalMs, 1000, 31536000000) && o.intervalMs % 1000 === 0
                 && integer(o.catchupMs, 10000, 86400000)
-                ? { kind: o.kind, handler: o.handler, queue: o.queue, payloadRef: o.payloadRef, timeoutMs: o.timeoutMs, intervalMs: o.intervalMs, catchupMs: o.catchupMs } : null;
+                && Object.keys(o).every(k => ['kind', 'handler', 'queue', 'payloadRef', 'timeoutMs', 'intervalMs', 'catchupMs', 'offsetMs', 'startAt', 'endAt', 'overlap'].includes(k))
+                && (o.offsetMs === undefined || (integer(o.offsetMs, 0, o.intervalMs - 1) && o.offsetMs % 1000 === 0))
+                && (o.startAt === undefined || instant(o.startAt)) && (o.endAt === undefined || instant(o.endAt))
+                && (o.startAt === undefined || o.endAt === undefined || o.startAt < o.endAt)
+                && (o.overlap === undefined || o.overlap === 'SKIP' || o.overlap === 'BUFFER_ONE')
+                ? { kind: o.kind, handler: o.handler, queue: o.queue, payloadRef: o.payloadRef, timeoutMs: o.timeoutMs, intervalMs: o.intervalMs, catchupMs: o.catchupMs,
+                    ...(o.offsetMs !== undefined ? { offsetMs: o.offsetMs } : {}), ...(o.startAt !== undefined ? { startAt: o.startAt } : {}), ...(o.endAt !== undefined ? { endAt: o.endAt } : {}), ...(o.overlap !== undefined ? { overlap: o.overlap } : {}) } : null;
         case 'schedule-pause':
         case 'schedule-resume':
         case 'schedule-delete': return { kind: o.kind };
@@ -45,9 +52,11 @@ export class Gateway {
         this.host = host;
         this.registry = registry;
         this.signals = signals;
+        this.registry = Object.freeze(Object.fromEntries(Object.entries(registry).map(([handler, queues]) => [handler, Object.freeze([...queues])])));
+        this.signals = Object.freeze([...signals]);
     }
-    #time() { try {
-        const t = this.host.now();
+    async #time() { try {
+        const t = await this.host.now();
         return typeof t === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(t) && Number.isFinite(Date.parse(t)) ? t : null;
     }
     catch {
@@ -116,9 +125,9 @@ export class Gateway {
     async reconcile(c, kind, runId) {
         if (!validContext(c) || !['execution', 'schedule'].includes(kind) || (runId !== undefined && !run(runId)))
             throw new Error('Invalid observation request');
-        c = Object.freeze({ scope: Object.freeze({ ...c.scope }), revision: c.revision, operationId: c.operationId, correlation: c.correlation });
+        c = Object.freeze({ scope: Object.freeze({ owner: c.scope.owner, tenant: c.scope.tenant, resource: c.scope.resource }), revision: c.revision, operationId: c.operationId, correlation: c.correlation });
         const reference = resourceReference(c.scope, kind);
-        const local = (state) => ({ state, reference, observedAt: this.#time(), source: 'gateway' });
+        const local = async (state) => ({ state, reference, observedAt: await this.#time(), source: 'gateway' });
         try {
             if (await this.host.authorise(c, 'observe') !== true)
                 return local('denied');
@@ -130,8 +139,8 @@ export class Gateway {
             return local('unknown');
         try {
             const o = await this.provider.observe(reference, kind, runId);
-            return o ? { state: 'observed', reference, observedAt: this.#time(), source: 'provider', status: o.status, ...(o.runId && run(o.runId) ? { runId: o.runId } : {}) }
-                : { state: 'absent', reference, observedAt: this.#time(), source: 'provider' };
+            return o ? { state: 'observed', reference, observedAt: await this.#time(), source: 'provider', status: o.status, ...(o.runId && run(o.runId) ? { runId: o.runId } : {}) }
+                : { state: 'absent', reference, observedAt: await this.#time(), source: 'provider' };
         }
         catch {
             return local('unknown');
@@ -139,13 +148,13 @@ export class Gateway {
     }
     async readiness() {
         if (this.#closed)
-            return { state: 'closed', observedAt: this.#time() };
+            return { state: 'closed', observedAt: await this.#time() };
         try {
             await this.provider.readiness();
-            return { state: 'ready', observedAt: this.#time() };
+            return { state: 'ready', observedAt: await this.#time() };
         }
         catch {
-            return { state: 'degraded', observedAt: this.#time() };
+            return { state: 'degraded', observedAt: await this.#time() };
         }
     }
     async close() { this.#closed = true; try {
