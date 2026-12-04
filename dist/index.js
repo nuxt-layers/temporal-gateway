@@ -55,8 +55,8 @@ export class Gateway {
         this.registry = Object.freeze(Object.fromEntries(Object.entries(registry).map(([handler, queues]) => [handler, Object.freeze([...queues])])));
         this.signals = Object.freeze([...signals]);
     }
-    #time() { try {
-        const t = this.host.now();
+    async #time() { try {
+        const t = await this.host.now();
         return typeof t === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(t) && Number.isFinite(Date.parse(t)) ? t : null;
     }
     catch {
@@ -127,7 +127,7 @@ export class Gateway {
             throw new Error('Invalid observation request');
         c = Object.freeze({ scope: Object.freeze({ owner: c.scope.owner, tenant: c.scope.tenant, resource: c.scope.resource }), revision: c.revision, operationId: c.operationId, correlation: c.correlation });
         const reference = resourceReference(c.scope, kind);
-        const local = (state) => ({ state, reference, observedAt: this.#time(), source: 'gateway' });
+        const local = async (state) => ({ state, reference, observedAt: await this.#time(), source: 'gateway' });
         try {
             if (await this.host.authorise(c, 'observe') !== true)
                 return local('denied');
@@ -139,8 +139,8 @@ export class Gateway {
             return local('unknown');
         try {
             const o = await this.provider.observe(reference, kind, runId);
-            return o ? { state: 'observed', reference, observedAt: this.#time(), source: 'provider', status: o.status, ...(o.runId && run(o.runId) ? { runId: o.runId } : {}) }
-                : { state: 'absent', reference, observedAt: this.#time(), source: 'provider' };
+            return o ? { state: 'observed', reference, observedAt: await this.#time(), source: 'provider', status: o.status, ...(o.runId && run(o.runId) ? { runId: o.runId } : {}) }
+                : { state: 'absent', reference, observedAt: await this.#time(), source: 'provider' };
         }
         catch {
             return local('unknown');
@@ -148,13 +148,13 @@ export class Gateway {
     }
     async readiness() {
         if (this.#closed)
-            return { state: 'closed', observedAt: this.#time() };
+            return { state: 'closed', observedAt: await this.#time() };
         try {
             await this.provider.readiness();
-            return { state: 'ready', observedAt: this.#time() };
+            return { state: 'ready', observedAt: await this.#time() };
         }
         catch {
-            return { state: 'degraded', observedAt: this.#time() };
+            return { state: 'degraded', observedAt: await this.#time() };
         }
     }
     async close() { this.#closed = true; try {

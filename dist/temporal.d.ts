@@ -1,9 +1,10 @@
-import type { ActivityHandler, ProviderPort } from './index.js';
+import type { ActivityHandler, ProviderPort, QualifiedClock } from './index.js';
 export interface DesktopConnection {
     directory: string;
     owner: string;
     role: 'Reader' | 'Writer' | 'Worker';
     timeoutMs: number;
+    clock: QualifiedClock;
 }
 export interface QueueObservation {
     state: 'observed' | 'unknown';

@@ -84,10 +84,13 @@ export interface OperationLedger {
     }>;
     record(context: Context, fingerprint: string, receipt: Receipt): Promise<void>;
 }
-export interface HostPorts {
+/** Trusted host-composed Clock. Null or rejection means no qualified instant. */
+export interface QualifiedClock {
+    now(): string | null | Promise<string | null>;
+}
+export interface HostPorts extends QualifiedClock {
     authorise(context: Context, action: Operation['kind'] | 'observe'): Promise<boolean>;
     ledger: OperationLedger;
-    now(): string | null;
     diagnostic?(fact: Readonly<{
         code: Code;
         correlation: string;

@@ -3,9 +3,18 @@ import { resolve } from 'node:path';
 import { Client, Connection, WorkflowNotFoundError, ScheduleNotFoundError } from '@temporalio/client';
 import { NativeConnection, Worker } from '@temporalio/worker';
 import { Context as ActivityContext } from '@temporalio/activity';
-import type { ActivityHandler, Operation, ProviderPort } from './index.js';
+import type { ActivityHandler, Operation, ProviderPort, QualifiedClock } from './index.js';
 
-export interface DesktopConnection { directory:string; owner:string; role:'Reader'|'Writer'|'Worker'; timeoutMs:number }
+export interface DesktopConnection { directory:string; owner:string; role:'Reader'|'Writer'|'Worker'; timeoutMs:number; clock:QualifiedClock }
+async function qualifiedEpoch(clock:QualifiedClock):Promise<number>{
+  try{
+    const value=await clock.now();
+    if(typeof value!=='string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(value))throw new Error();
+    const epoch=Date.parse(value);
+    if(!Number.isFinite(epoch) || new Date(epoch).toISOString().slice(0,19)!==value.slice(0,19))throw new Error();
+    return epoch;
+  }catch{throw new Error('Qualified Clock unavailable');}
+}
 async function credentials(config:DesktopConnection) {
   if(!config || typeof config.directory!=='string' || !config.directory || !/^[a-z][a-z0-9-]{1,29}[a-z0-9]$/.test(config.owner)
     || !['Reader','Writer','Worker'].includes(config.role) || !Number.isSafeInteger(config.timeoutMs) || config.timeoutMs<1000 || config.timeoutMs>30000) throw new Error('Invalid Temporal configuration');
@@ -18,8 +27,9 @@ async function credentials(config:DesktopConnection) {
   const apiKey=token.toString('utf8').trim();
   if(!/^[\w-]+\.[\w-]+\.[\w-]+$/.test(apiKey)) throw new Error('Invalid Temporal token');
   const payload=JSON.parse(Buffer.from(apiKey.split('.')[1],'base64url').toString('utf8')) as {exp?:number};
-  if(!Number.isFinite(payload.exp) || payload.exp! * 1000<=Date.now()+config.timeoutMs)throw new Error('Expired Temporal token');
-  return {apiKey,address:'127.0.0.1:7233',tls:{serverRootCACertificate:ca,serverNameOverride:'temporal',clientCertPair:{crt,key}}};
+  const deadlineMs=await qualifiedEpoch(config.clock)+config.timeoutMs;
+  if(!Number.isFinite(payload.exp) || payload.exp! * 1000<=deadlineMs)throw new Error('Expired Temporal token');
+  return {deadlineMs,apiKey,address:'127.0.0.1:7233',tls:{serverRootCACertificate:ca,serverNameOverride:'temporal',clientCertPair:{crt,key}}};
 }
 export interface QueueObservation {
   state: 'observed' | 'unknown';
@@ -44,9 +54,9 @@ export function desktopProvider(config:DesktopConnection):DesktopProvider {
   // and rotated credential files are read; no plaintext fallback.
   async function use<T>(fn:(client:Client)=>Promise<T>):Promise<T>{
     if(closed)throw new Error('Closed');
-    const {apiKey,...transport}=await credentials(config);
+    const {deadlineMs,apiKey,...transport}=await credentials(config);
     const conn=Connection.lazy({...transport,metadata:{authorization:'Bearer '+apiKey},connectTimeout:config.timeoutMs});
-    try{return await conn.withDeadline(Date.now()+config.timeoutMs,()=>fn(new Client({connection:conn,namespace})));}finally{await conn.close();}
+    try{return await conn.withDeadline(deadlineMs,()=>fn(new Client({connection:conn,namespace})));}finally{await conn.close();}
   }
   return {
     async execute(reference,o) {
@@ -135,7 +145,7 @@ export class DesktopWorker {
     if(this.#state!=='registered')throw new Error('Worker already started');
     this.#state='starting';
     try{
-      const transport=await credentials(this.config);
+      const {deadlineMs: _deadlineMs,...transport}=await credentials(this.config);
       this.#connection=await NativeConnection.connect(transport);
       this.#currentToken=transport.apiKey;this.#credentialGeneration=1;
       this.#worker=await Worker.create({connection:this.#connection,namespace:'nl-'+this.config.owner,taskQueue:this.registration.queue,

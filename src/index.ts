@@ -26,11 +26,11 @@ export interface OperationLedger {
     { state: 'claimed' } | { state: 'pending' } | { state: 'conflict' } | { state: 'recorded'; receipt: Receipt }>;
   record(context: Context, fingerprint: string, receipt: Receipt): Promise<void>;
 }
-export interface HostPorts {
+/** Trusted host-composed Clock. Null or rejection means no qualified instant. */
+export interface QualifiedClock { now(): string | null | Promise<string | null> }
+export interface HostPorts extends QualifiedClock {
   authorise(context: Context, action: Operation['kind'] | 'observe'): Promise<boolean>;
   ledger: OperationLedger;
-  // Trusted Clock port; null means no qualified instant.
-  now(): string | null;
   diagnostic?(fact: Readonly<{ code: Code; correlation: string; disposition: Receipt['disposition'] }>): void;
 }
 const id = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(value);
@@ -77,7 +77,7 @@ export class Gateway {
     this.registry=Object.freeze(Object.fromEntries(Object.entries(registry).map(([handler,queues])=>[handler,Object.freeze([...queues])])));
     this.signals=Object.freeze([...signals]);
   }
-  #time(): string | null { try { const t=this.host.now(); return typeof t==='string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(t) && Number.isFinite(Date.parse(t)) ? t : null; } catch { return null; } }
+  async #time(): Promise<string | null> { try { const t=await this.host.now(); return typeof t==='string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(t) && Number.isFinite(Date.parse(t)) ? t : null; } catch { return null; } }
   async execute(c: Context, input: Operation): Promise<Receipt> {
     if (!validContext(c)) throw new Error('Invalid operation context');
     // Snapshot only recognised fields before asynchronous authorisation.
@@ -112,17 +112,17 @@ export class Gateway {
     if(!validContext(c) || !['execution','schedule'].includes(kind) || (runId!==undefined&&!run(runId))) throw new Error('Invalid observation request');
     c=Object.freeze({scope:Object.freeze({owner:c.scope.owner,tenant:c.scope.tenant,resource:c.scope.resource}),revision:c.revision,operationId:c.operationId,correlation:c.correlation});
     const reference=resourceReference(c.scope,kind);
-    const local=(state:'unknown'|'denied'):Observation=>({state,reference,observedAt:this.#time(),source:'gateway'});
+    const local=async(state:'unknown'|'denied'):Promise<Observation>=>({state,reference,observedAt:await this.#time(),source:'gateway'});
     try{if(await this.host.authorise(c,'observe')!==true) return local('denied');}catch{return local('unknown');}
     if(this.#closed) return local('unknown');
     try{const o=await this.provider.observe(reference,kind,runId);
-      return o?{state:'observed',reference,observedAt:this.#time(),source:'provider',status:o.status,...(o.runId&&run(o.runId)?{runId:o.runId}:{})}
-        :{state:'absent',reference,observedAt:this.#time(),source:'provider'};
+      return o?{state:'observed',reference,observedAt:await this.#time(),source:'provider',status:o.status,...(o.runId&&run(o.runId)?{runId:o.runId}:{})}
+        :{state:'absent',reference,observedAt:await this.#time(),source:'provider'};
     }catch{return local('unknown');}
   }
   async readiness():Promise<Readiness>{
-    if(this.#closed)return {state:'closed',observedAt:this.#time()};
-    try{await this.provider.readiness();return {state:'ready',observedAt:this.#time()};}catch{return {state:'degraded',observedAt:this.#time()};}
+    if(this.#closed)return {state:'closed',observedAt:await this.#time()};
+    try{await this.provider.readiness();return {state:'ready',observedAt:await this.#time()};}catch{return {state:'degraded',observedAt:await this.#time()};}
   }
   async close():Promise<void>{this.#closed=true;try{await this.provider.close();}catch{throw new Error('Gateway close incomplete');}}
 }

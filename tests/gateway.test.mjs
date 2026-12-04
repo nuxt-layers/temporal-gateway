@@ -30,3 +30,13 @@ test('schedule bounds and caller-selected overlap are retained; unsupported timi
   for(const invalid of [{offsetMs:60000},{startAt:'2027-02-30T00:00:00.000Z'},{overlap:'TERMINATE_OTHER'},{cronExpressions:['* * * * *']}])assert.equal((await gateway.execute(context,{...operation,...invalid})).code,'invalid');
   await gateway.close();
 });
+
+
+test('asynchronous host Clock qualifies observations and never fabricates timestamps',async()=>{
+  let instant='2026-12-04T23:30:00.000Z';
+  const gateway=new Gateway({async execute(){return {};},async observe(){return {status:'RUNNING'};},async readiness(){},async close(){}},{authorise:async()=>true,ledger:{async claim(){return {state:'claimed'};},async record(){}},now:async()=>instant},{handler:['queue']},[]);
+  assert.equal((await gateway.readiness()).observedAt,instant);
+  assert.equal((await gateway.reconcile(context,'execution')).observedAt,instant);
+  instant=null;assert.equal((await gateway.reconcile(context,'execution')).observedAt,null);
+  await gateway.close();
+});

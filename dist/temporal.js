@@ -3,6 +3,20 @@ import { resolve } from 'node:path';
 import { Client, Connection, WorkflowNotFoundError, ScheduleNotFoundError } from '@temporalio/client';
 import { NativeConnection, Worker } from '@temporalio/worker';
 import { Context as ActivityContext } from '@temporalio/activity';
+async function qualifiedEpoch(clock) {
+    try {
+        const value = await clock.now();
+        if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(value))
+            throw new Error();
+        const epoch = Date.parse(value);
+        if (!Number.isFinite(epoch) || new Date(epoch).toISOString().slice(0, 19) !== value.slice(0, 19))
+            throw new Error();
+        return epoch;
+    }
+    catch {
+        throw new Error('Qualified Clock unavailable');
+    }
+}
 async function credentials(config) {
     if (!config || typeof config.directory !== 'string' || !config.directory || !/^[a-z][a-z0-9-]{1,29}[a-z0-9]$/.test(config.owner)
         || !['Reader', 'Writer', 'Worker'].includes(config.role) || !Number.isSafeInteger(config.timeoutMs) || config.timeoutMs < 1000 || config.timeoutMs > 30000)
@@ -18,9 +32,10 @@ async function credentials(config) {
     if (!/^[\w-]+\.[\w-]+\.[\w-]+$/.test(apiKey))
         throw new Error('Invalid Temporal token');
     const payload = JSON.parse(Buffer.from(apiKey.split('.')[1], 'base64url').toString('utf8'));
-    if (!Number.isFinite(payload.exp) || payload.exp * 1000 <= Date.now() + config.timeoutMs)
+    const deadlineMs = await qualifiedEpoch(config.clock) + config.timeoutMs;
+    if (!Number.isFinite(payload.exp) || payload.exp * 1000 <= deadlineMs)
         throw new Error('Expired Temporal token');
-    return { apiKey, address: '127.0.0.1:7233', tls: { serverRootCACertificate: ca, serverNameOverride: 'temporal', clientCertPair: { crt, key } } };
+    return { deadlineMs, apiKey, address: '127.0.0.1:7233', tls: { serverRootCACertificate: ca, serverNameOverride: 'temporal', clientCertPair: { crt, key } } };
 }
 export function desktopProvider(config) {
     config = Object.freeze({ ...config });
@@ -31,10 +46,10 @@ export function desktopProvider(config) {
     async function use(fn) {
         if (closed)
             throw new Error('Closed');
-        const { apiKey, ...transport } = await credentials(config);
+        const { deadlineMs, apiKey, ...transport } = await credentials(config);
         const conn = Connection.lazy({ ...transport, metadata: { authorization: 'Bearer ' + apiKey }, connectTimeout: config.timeoutMs });
         try {
-            return await conn.withDeadline(Date.now() + config.timeoutMs, () => fn(new Client({ connection: conn, namespace })));
+            return await conn.withDeadline(deadlineMs, () => fn(new Client({ connection: conn, namespace })));
         }
         finally {
             await conn.close();
@@ -166,7 +181,7 @@ export class DesktopWorker {
             throw new Error('Worker already started');
         this.#state = 'starting';
         try {
-            const transport = await credentials(this.config);
+            const { deadlineMs: _deadlineMs, ...transport } = await credentials(this.config);
             this.#connection = await NativeConnection.connect(transport);
             this.#currentToken = transport.apiKey;
             this.#credentialGeneration = 1;
