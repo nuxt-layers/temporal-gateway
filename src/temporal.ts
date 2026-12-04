@@ -21,7 +21,22 @@ async function credentials(config:DesktopConnection) {
   if(!Number.isFinite(payload.exp) || payload.exp! * 1000<=Date.now()+config.timeoutMs)throw new Error('Expired Temporal token');
   return {apiKey,address:'127.0.0.1:7233',tls:{serverRootCACertificate:ca,serverNameOverride:'temporal',clientCertPair:{crt,key}}};
 }
-export function desktopProvider(config:DesktopConnection):ProviderPort {
+export interface QueueObservation {
+  state: 'observed' | 'unknown';
+  workflowPollers?: number;
+  activityPollers?: number;
+}
+export interface InventoryObservation {
+  state: 'observed' | 'unknown';
+  executions: readonly { reference: string; status: string }[] | null;
+  schedules: readonly { reference: string; status: string }[] | null;
+  coverage: 'first-page-only' | 'unavailable';
+}
+export interface DesktopProvider extends ProviderPort {
+  inspectQueue(queue: string): Promise<QueueObservation>;
+  inventory(): Promise<InventoryObservation>;
+}
+export function desktopProvider(config:DesktopConnection):DesktopProvider {
   config=Object.freeze({...config});
   let closed=false;
   const namespace='nl-'+config.owner;
@@ -46,8 +61,8 @@ export function desktopProvider(config:DesktopConnection):ProviderPort {
           case 'cancel':await client.workflow.getHandle(reference,o.runId).cancel();break;
           case 'schedule-create':case 'schedule-update': {
             const action={type:'startWorkflow' as const,workflowType:o.handler,taskQueue:o.queue,args:[o.payloadRef],workflowExecutionTimeout:o.timeoutMs};
-            const spec={intervals:[{every:o.intervalMs}]};
-            const policies={overlap:'SKIP' as const,catchupWindow:o.catchupMs};
+            const spec={intervals:[{every:o.intervalMs,offset:o.offsetMs}],startAt:o.startAt===undefined?undefined:new Date(o.startAt),endAt:o.endAt===undefined?undefined:new Date(o.endAt)};
+            const policies={overlap:o.overlap??'SKIP',catchupWindow:o.catchupMs};
             if(o.kind==='schedule-create')await client.schedule.create({scheduleId:reference,action,spec,policies,state:{paused:true}});
             else await client.schedule.getHandle(reference).update(previous=>({action,spec,policies,state:{paused:previous.state.paused}}));
             break;
@@ -67,6 +82,27 @@ export function desktopProvider(config:DesktopConnection):ProviderPort {
         }catch(e){if(e instanceof WorkflowNotFoundError || e instanceof ScheduleNotFoundError)return null;throw e;}
       });
     },
+    async inspectQueue(queue){
+      if(config.role!=='Reader' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(queue))return {state:'unknown'};
+      try{return await use(async client=>{
+        const [workflow,activity]=await Promise.all([1,2].map(taskQueueType=>client.workflowService.describeTaskQueue({namespace,taskQueue:{name:queue},taskQueueType})));
+        return {state:'observed',workflowPollers:workflow.pollers.length,activityPollers:activity.pollers.length};
+      });}catch{return {state:'unknown'};}
+    },
+    async inventory(){
+      const unknown:InventoryObservation={state:'unknown',executions:null,schedules:null,coverage:'unavailable'};
+      if(config.role!=='Reader')return unknown;
+      try{return await use(async client=>{
+        const [runs,schedules]=await Promise.all([
+          client.workflowService.listWorkflowExecutions({namespace,pageSize:50}),
+          client.workflowService.listSchedules({namespace,maximumPageSize:50})
+        ]);
+        const statuses=['UNKNOWN','RUNNING','COMPLETED','FAILED','CANCELLED','TERMINATED','CONTINUED_AS_NEW','TIMED_OUT'];
+        return {state:'observed',coverage:'first-page-only',
+          executions:runs.executions.slice(0,50).flatMap(e=>typeof e.execution?.workflowId==='string' && /^nl-v1-execution-[a-f0-9]{64}$/.test(e.execution.workflowId)?[{reference:e.execution.workflowId,status:statuses[e.status??0]??'UNKNOWN'}]:[]),
+          schedules:schedules.schedules.slice(0,50).flatMap(s=>typeof s.scheduleId==='string' && /^nl-v1-schedule-[a-f0-9]{64}$/.test(s.scheduleId)?[{reference:s.scheduleId,status:s.info?.paused===true?'paused':s.info?.paused===false?'active':'unknown'}]:[])};
+      });}catch{return unknown;}
+    },
     async readiness(){await use(client=>client.workflowService.describeNamespace({namespace}));},
     async close(){closed=true;}
   };
@@ -81,6 +117,8 @@ export class DesktopWorker {
   #completion?:Promise<void>;
   #refresh?:ReturnType<typeof setInterval>;
   #refreshing=false;
+  #credentialGeneration=0;
+  #currentToken?:string;
   constructor(private readonly config:DesktopConnection,private readonly registration:WorkerRegistration){
     this.config=Object.freeze({...config});
     const activities=registration.activities ?? {};
@@ -92,12 +130,14 @@ export class DesktopWorker {
       || !Number.isSafeInteger(registration.drainMs) || registration.drainMs<1000 || registration.drainMs>60000)throw new Error('Invalid worker registration');
   }
   get state():WorkerState{return this.#state;}
+  get credentialGeneration():number{return this.#credentialGeneration;}
   async start():Promise<void>{
     if(this.#state!=='registered')throw new Error('Worker already started');
     this.#state='starting';
     try{
       const transport=await credentials(this.config);
       this.#connection=await NativeConnection.connect(transport);
+      this.#currentToken=transport.apiKey;this.#credentialGeneration=1;
       this.#worker=await Worker.create({connection:this.#connection,namespace:'nl-'+this.config.owner,taskQueue:this.registration.queue,
         workflowsPath:this.registration.workflowsPath,buildId:this.registration.build,
         activities:Object.fromEntries(Object.entries(this.registration.activities ?? {}).map(([name,handler])=>[name,async (...args:unknown[])=>{
@@ -110,11 +150,12 @@ export class DesktopWorker {
         maxConcurrentActivityTaskExecutions:this.registration.concurrency,shutdownGraceTime:this.registration.drainMs});
       this.#completion=this.#worker.run().then(()=>{if(this.#state!=='failed')this.#state='stopped';},()=>{this.#state='failed';}).finally(async()=>{
         if(this.#refresh)clearInterval(this.#refresh);
+        this.#currentToken=undefined;
         try{await this.#connection?.close();}catch{this.#state='failed';}
       });
       this.#state='polling';
       this.#refresh=setInterval(()=>{if(this.#refreshing||this.#state!=='polling')return;
-        this.#refreshing=true;void credentials(this.config).then(c=>{if(this.#state==='polling')this.#connection?.setApiKey(c.apiKey);}).catch(()=>{
+        this.#refreshing=true;void credentials(this.config).then(c=>{if(this.#state==='polling' && c.apiKey!==this.#currentToken){this.#connection?.setApiKey(c.apiKey);this.#currentToken=c.apiKey;this.#credentialGeneration++;}}).catch(()=>{
           if(this.#state==='polling'){this.#state='failed';try{this.#worker?.shutdown();}catch{/* failed remains explicit */}}
         }).finally(()=>{this.#refreshing=false;});
       },30000);this.#refresh.unref();

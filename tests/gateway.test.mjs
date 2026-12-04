@@ -19,3 +19,14 @@ test('duplicate accepted operation does not dispatch again',async()=>{const f=fi
 test('provider error is unknown and sanitised, not retried',async()=>{const f=fixture({fail:true});const r=await f.gateway.execute(context,command);assert.equal(r.disposition,'unknown');assert(!JSON.stringify(r).includes('secret'));await f.gateway.execute(context,command);assert.equal(f.calls(),1);});
 test('record outage leaves pending claim and no unsafe replay',async()=>{const f=fixture({recordFail:true});assert.equal((await f.gateway.execute(context,command)).disposition,'unknown');assert.equal((await f.gateway.execute(context,command)).disposition,'unknown');assert.equal(f.calls(),1);});
 test('reconciliation is a technical observation, not business outcome',async()=>{const f=fixture();assert.equal((await f.gateway.reconcile(context,'execution')).status,'RUNNING');await f.gateway.close();assert.equal((await f.gateway.readiness()).state,'closed');});
+
+
+test('schedule bounds and caller-selected overlap are retained; unsupported timing is rejected', async()=>{
+  const context={scope:{owner:'owner',tenant:'tenant',resource:'schedule'},revision:1,correlation:'correlation',operationId:'schedule-op'};
+  let observed;
+  const gateway=new Gateway({async execute(_reference,operation){observed=operation;return {};},async observe(){return null;},async readiness(){},async close(){}},{authorise:async()=>true,ledger:{async claim(){return {state:'claimed'};},async record(){}},now:()=>null},{handler:['queue']},[]);
+  const operation={kind:'schedule-create',handler:'handler',queue:'queue',payloadRef:'opaque',timeoutMs:30000,intervalMs:60000,catchupMs:10000,offsetMs:10000,startAt:'2027-01-01T00:00:00.000Z',endAt:'2027-01-02T00:00:00.000Z',overlap:'BUFFER_ONE'};
+  assert.equal((await gateway.execute(context,operation)).disposition,'accepted');assert.deepEqual(observed,operation);
+  for(const invalid of [{offsetMs:60000},{startAt:'2027-02-30T00:00:00.000Z'},{overlap:'TERMINATE_OTHER'},{cronExpressions:['* * * * *']}])assert.equal((await gateway.execute(context,{...operation,...invalid})).code,'invalid');
+  await gateway.close();
+});

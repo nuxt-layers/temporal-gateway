@@ -31,6 +31,10 @@ export type Operation = {
     intervalMs: number;
     timeoutMs: number;
     catchupMs: number;
+    offsetMs?: number;
+    startAt?: string;
+    endAt?: string;
+    overlap?: 'SKIP' | 'BUFFER_ONE';
 } | {
     kind: 'schedule-pause' | 'schedule-resume' | 'schedule-delete';
 };
