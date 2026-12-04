@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Client, Connection, WorkflowNotFoundError, ScheduleNotFoundError } from '@temporalio/client';
 import { NativeConnection, Worker } from '@temporalio/worker';
+import { Context as ActivityContext } from '@temporalio/activity';
 async function credentials(config) {
     if (!config || typeof config.directory !== 'string' || !config.directory || !/^[a-z][a-z0-9-]{1,29}[a-z0-9]$/.test(config.owner)
         || !['Reader', 'Writer', 'Worker'].includes(config.role) || !Number.isSafeInteger(config.timeoutMs) || config.timeoutMs < 1000 || config.timeoutMs > 30000)
@@ -113,7 +114,11 @@ export class DesktopWorker {
         this.config = config;
         this.registration = registration;
         this.config = Object.freeze({ ...config });
-        this.registration = Object.freeze({ ...registration });
+        const activities = registration.activities ?? {};
+        if (typeof activities !== 'object' || Array.isArray(activities) || Object.keys(activities).length > 100
+            || Object.entries(activities).some(([name, handler]) => !/^[A-Za-z][A-Za-z0-9_]{0,127}$/.test(name) || ['constructor', 'prototype', 'toString', 'valueOf'].includes(name) || typeof handler !== 'function'))
+            throw new Error('Invalid activity registration');
+        this.registration = Object.freeze({ ...registration, activities: Object.freeze({ ...activities }) });
         if (config.role !== 'Worker' || !/^[\w.:-]{1,128}$/.test(registration.queue) || !/^[\w.:-]{1,128}$/.test(registration.build)
             || !registration.workflowsPath || !Number.isSafeInteger(registration.concurrency) || registration.concurrency < 1 || registration.concurrency > 100
             || !Number.isSafeInteger(registration.drainMs) || registration.drainMs < 1000 || registration.drainMs > 60000)
@@ -128,7 +133,14 @@ export class DesktopWorker {
             const transport = await credentials(this.config);
             this.#connection = await NativeConnection.connect(transport);
             this.#worker = await Worker.create({ connection: this.#connection, namespace: 'nl-' + this.config.owner, taskQueue: this.registration.queue,
-                workflowsPath: this.registration.workflowsPath, buildId: this.registration.build, maxConcurrentWorkflowTaskExecutions: this.registration.concurrency,
+                workflowsPath: this.registration.workflowsPath, buildId: this.registration.build,
+                activities: Object.fromEntries(Object.entries(this.registration.activities ?? {}).map(([name, handler]) => [name, async (...args) => {
+                        const context = ActivityContext.current();
+                        const attempt = Object.freeze({ attempt: context.info.attempt, heartbeatDetails: context.info.heartbeatDetails,
+                            cancellationSignal: context.cancellationSignal, heartbeat: (checkpoint) => context.heartbeat(checkpoint) });
+                        return handler(attempt, ...args);
+                    }])),
+                maxConcurrentWorkflowTaskExecutions: this.registration.concurrency,
                 maxConcurrentActivityTaskExecutions: this.registration.concurrency, shutdownGraceTime: this.registration.drainMs });
             this.#completion = this.#worker.run().then(() => { if (this.#state !== 'failed')
                 this.#state = 'stopped'; }, () => { this.#state = 'failed'; }).finally(async () => {

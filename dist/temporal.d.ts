@@ -1,4 +1,4 @@
-import type { ProviderPort } from './index.js';
+import type { ActivityHandler, ProviderPort } from './index.js';
 export interface DesktopConnection {
     directory: string;
     owner: string;
@@ -12,6 +12,7 @@ export interface WorkerRegistration {
     workflowsPath: string;
     concurrency: number;
     drainMs: number;
+    activities?: Readonly<Record<string, ActivityHandler>>;
 }
 export type WorkerState = 'registered' | 'starting' | 'polling' | 'draining' | 'stopped' | 'failed';
 export declare class DesktopWorker {

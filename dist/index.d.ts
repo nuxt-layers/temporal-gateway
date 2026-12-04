@@ -103,3 +103,11 @@ export declare class Gateway {
     readiness(): Promise<Readiness>;
     close(): Promise<void>;
 }
+/** Technical attempt context; the registered owner retains business authority. */
+export interface ActivityAttempt {
+    readonly attempt: number;
+    readonly heartbeatDetails: unknown;
+    readonly cancellationSignal: AbortSignal;
+    heartbeat(checkpoint: unknown): void;
+}
+export type ActivityHandler = (attempt: ActivityAttempt, ...args: unknown[]) => Promise<unknown>;
