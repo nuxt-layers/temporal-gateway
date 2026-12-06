@@ -14,7 +14,10 @@
       "default": "./dist/temporal.js"
     },
     "./nuxt": "./nuxt.config.ts",
-    "./presentation": "./app/presentation/TemporalOperations.vue",
+    "./presentation": {
+      "types": "./app/presentation/TemporalOperations.d.ts",
+      "default": "./app/presentation/TemporalOperations.vue"
+    },
     "./operations": {
       "types": "./shared/temporal-operations.ts"
     },
