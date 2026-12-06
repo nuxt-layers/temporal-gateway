@@ -23,3 +23,12 @@ jobs:
           git diff --exit-code -- dist
           test -z "$(git status --porcelain -- dist)"
       - run: npm exec --yes --package=corepack@0.36.0 -- corepack pnpm test
+  quality:
+    if: ${{ always() }}
+    needs: [library]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require library verification
+        env:
+          LIBRARY_RESULT: ${{ needs.library.result }}
+        run: test "$LIBRARY_RESULT" = success
