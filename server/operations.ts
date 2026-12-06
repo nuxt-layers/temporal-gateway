@@ -1,6 +1,6 @@
 import type { TemporalOperations } from '../shared/temporal-operations'
 import type { QualifiedClock } from '../dist/index.js'
-import type { DesktopProvider } from '../dist/temporal.js'
+import type { DesktopProvider } from '../dist/temporal-client.js'
 
 type Reader = Pick<DesktopProvider, 'readiness' | 'inspectQueue' | 'inventory' | 'close'>
 export type TemporalObservationContext = {

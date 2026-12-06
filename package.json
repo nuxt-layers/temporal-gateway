@@ -21,7 +21,11 @@
     "./operations": {
       "types": "./shared/temporal-operations.ts"
     },
-    "./nuxt/server": "./server/operations.ts"
+    "./nuxt/server": "./server/operations.ts",
+    "./temporal/client": {
+      "types": "./dist/temporal-client.d.ts",
+      "default": "./dist/temporal-client.js"
+    }
   },
   "files": [
     "dist",
