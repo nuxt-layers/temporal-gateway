@@ -1,6 +1,6 @@
 # Temporal Gateway — initial implementation contract
 
-Framework-independent Node.js integration library (ADR-0015). Import the structural Gateway and host/provider ports from @nuxt-layers/temporal-gateway; the Desktop adapter is a separate /temporal export. No Nuxt, routes, business persistence, queue custody or approval authority.
+Framework-independent Node.js integration library (ADR-0015). Import the structural Gateway and host/provider ports from @nuxt-layers/temporal-gateway; the Desktop adapter is a separate /temporal export. Server clients that do not deploy workers use /temporal/client (the same desktopProvider and observation types, without loading the worker SDK). The original /temporal entry point retains all existing exports, including DesktopWorker. The headless exports require no Nuxt or Vue; no business persistence, queue custody or approval authority.
 
 Host supplies trusted scope, revision, correlation, authorization on every operation, registered handler/queue and signal names, qualified Clock observation and durable OperationLedger. Ledger claim must atomically bind scope and operation ID to canonical fingerprint, reject stale revisions and competing resource mutations, survive restart, and retain uncertain claims until owner-controlled reconciliation. The in-memory ledger in unit fixtures is not a production implementation. Do not reclaim pending claims based on age. A receipt is a technical acknowledgement only. Reconcile returns a provider observation, not proof of a particular signal, cancellation or business outcome. Absence is not proof of non-submission.
 
@@ -11,3 +11,23 @@ The merged foundation passed local implementation and independent secured accept
 
 ## Required Clock composition
 The host must supply `DesktopConnection.clock` through the accepted Clock artefact and a qualified infrastructure UTC provider. `QualifiedClock.now()` accepts a synchronous or asynchronous UTC instant, or null when unavailable. Credential validation and absolute SDK RPC deadlines use this reading; no implicit system-clock fallback. Missing, rejected or malformed readings prevent provider access and cause degraded readiness or uncertain operation results. Worker credential reload fails closed on loss of qualified time. HostPorts extends the same structural Clock contract for technical observation timestamps; absent qualification is represented as null. Hosts supply source assurance; the adapter does not configure NTP/NTS or infer trust from a syntactically valid timestamp. Native elapsed-duration timers and Temporal SDK internals remain technical mechanisms. Schedule boundaries are already-interpreted instants from the caller, not independently calculated domain timing. The library intentionally does not import the Clock implementation.
+
+## Optional Nuxt presentation (ADR-0009, ADR-0015; TG-03)
+
+The same package contains a separate optional Nuxt contribution. Add `'@nuxt-layers/temporal-gateway/nuxt'` to the host's extends only when wanted; the host also composes the approved UI and Theme Manager. No routes, components, endpoints, styles or plugins are automatically registered by Gateway; omitting the contribution or leaving `runtimeConfig.public.temporalGatewayPresentation: false` and not mounting the explicit component is the disabled mode. The host chooses and protects the route. Enable `runtimeConfig.public.temporalGatewayPresentation: true` and mount the public component in the host's route:
+
+```vue
+<script setup lang="ts">
+import TemporalOperations from '@nuxt-layers/temporal-gateway/presentation'
+import type { TemporalOperations as Observation } from '@nuxt-layers/temporal-gateway/operations'
+// access is a reactive host-provided checking/denied/permitted value.
+const load = () => $fetch<Observation>('/api/temporal-operations', { cache: 'no-store', retry: 0 })
+</script>
+<template>
+  <TemporalOperations v-if="useRuntimeConfig().public.temporalGatewayPresentation" :access="access" :load="load"/>
+</template>
+```
+
+The example intentionally leaves `access` to the host's authenticated session contract; it is never authorisation evidence. The host must authorise each server request independently before invoking `observeTemporalOperations` from `@nuxt-layers/temporal-gateway/nuxt/server`, passing trusted namespace, queue, actual adapter revision, qualified Clock and a scoped Reader factory using the public /temporal/client export (or null if not configured). Never accept scope or credentials from browser input. No mutations. The helper returns the browser-safe type `TemporalOperations` from the type-only `/operations` export; missing/failed observations remain unavailable. It closes the Reader and discards observations if final qualified time is unavailable. The host sets private no-store, no framing, no referrer, document language/direction and authenticates access to its page/API. The component owns localisable English messages (optional locale and message overrides) and uses shared UI, not its own palette. It distinguishes provider observations from business results and does not assert worker liveness or complete history. Host supplies real IAM for operational deployment; synthetic test sessions are acceptance only.
+
+Verify headless imports without Nuxt/Vue, separate optional Nuxt composition and disabled mode, authorised real Reader observations, bounded records, keyboard/reflow, light/dark and manual presentation. Preserve the 50-line artefact-specific host composition ceiling. No capability manifest or new provider authority is introduced.

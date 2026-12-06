@@ -1,33 +1,7 @@
-import type { ActivityHandler, ProviderPort, QualifiedClock } from './index.js';
-export interface DesktopConnection {
-    directory: string;
-    owner: string;
-    role: 'Reader' | 'Writer' | 'Worker';
-    timeoutMs: number;
-    clock: QualifiedClock;
-}
-export interface QueueObservation {
-    state: 'observed' | 'unknown';
-    workflowPollers?: number;
-    activityPollers?: number;
-}
-export interface InventoryObservation {
-    state: 'observed' | 'unknown';
-    executions: readonly {
-        reference: string;
-        status: string;
-    }[] | null;
-    schedules: readonly {
-        reference: string;
-        status: string;
-    }[] | null;
-    coverage: 'first-page-only' | 'unavailable';
-}
-export interface DesktopProvider extends ProviderPort {
-    inspectQueue(queue: string): Promise<QueueObservation>;
-    inventory(): Promise<InventoryObservation>;
-}
-export declare function desktopProvider(config: DesktopConnection): DesktopProvider;
+import type { ActivityHandler } from './index.js';
+import { type DesktopConnection } from './temporal-credentials.js';
+export { desktopProvider } from './temporal-client.js';
+export type { DesktopConnection, QueueObservation, InventoryObservation, DesktopProvider } from './temporal-client.js';
 export interface WorkerRegistration {
     queue: string;
     build: string;

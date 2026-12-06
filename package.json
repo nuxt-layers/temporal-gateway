@@ -12,13 +12,30 @@
     "./temporal": {
       "types": "./dist/temporal.d.ts",
       "default": "./dist/temporal.js"
+    },
+    "./nuxt": "./nuxt.config.ts",
+    "./presentation": {
+      "types": "./app/presentation/TemporalOperations.d.ts",
+      "default": "./app/presentation/TemporalOperations.vue"
+    },
+    "./operations": {
+      "types": "./shared/temporal-operations.ts"
+    },
+    "./nuxt/server": "./server/operations.ts",
+    "./temporal/client": {
+      "types": "./dist/temporal-client.d.ts",
+      "default": "./dist/temporal-client.js"
     }
   },
   "files": [
     "dist",
     "CONTRACT.md",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "app",
+    "server/operations.ts",
+    "shared",
+    "nuxt.config.ts"
   ],
   "engines": {
     "node": ">=26"
@@ -36,6 +53,26 @@
   },
   "devDependencies": {
     "@types/node": "26.6.11",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "nuxt": "4.7.1",
+    "vue": "3.5.47",
+    "vue-router": "5.6.1",
+    "@nuxt-layers/ui": "github:nuxt-layers/ui#026bf19005e86bcf1496d7839c16570713aee17c"
+  },
+  "peerDependencies": {
+    "nuxt": "^4.6.4",
+    "vue": "^3.5.0",
+    "@nuxt-layers/ui": "0.1.0"
+  },
+  "peerDependenciesMeta": {
+    "nuxt": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    },
+    "@nuxt-layers/ui": {
+      "optional": true
+    }
   }
 }

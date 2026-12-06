@@ -5,3 +5,8 @@ allowBuilds:
   '@swc/core': true
   esbuild: true
   protobufjs: true
+
+# Canonical Nuxt development graph; optional peers are not runtime requirements.
+overrides:
+  vite: 8.4.1
+  nitropack: 2.14.0

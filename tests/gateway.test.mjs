@@ -40,3 +40,13 @@ test('asynchronous host Clock qualifies observations and never fabricates timest
   instant=null;assert.equal((await gateway.reconcile(context,'execution')).observedAt,null);
   await gateway.close();
 });
+
+// Separate Node entry points retain the same provider implementation.
+test('client-only entry point preserves the public desktop provider identity',async()=>{
+  const combined=await import('../dist/temporal.js');
+  const client=await import('../dist/temporal-client.js');
+  assert.equal(client.desktopProvider,combined.desktopProvider);
+  assert.equal(typeof combined.DesktopWorker,'function');
+  assert(!('DesktopWorker' in client));
+  assert(!('credentials' in client));
+});
