@@ -46,7 +46,11 @@
   },
   "devDependencies": {
     "@types/node": "26.6.11",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "nuxt": "4.7.1",
+    "vue": "3.5.47",
+    "vue-router": "5.6.1",
+    "@nuxt-layers/ui": "github:nuxt-layers/ui#026bf19005e86bcf1496d7839c16570713aee17c"
   },
   "peerDependencies": {
     "nuxt": "^4.6.4",
