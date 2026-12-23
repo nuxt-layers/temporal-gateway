@@ -20,7 +20,6 @@
   },
   "source": {
     "repository": "nuxt-layers-test/development-tools",
-    "revision": "7c6d160bf069d82a63b19903e1a210ab32dafced49ee3bd29082014108c8cd69",
     "path": "toolchain-catalogue.json"
   }
 }
