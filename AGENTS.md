@@ -1,0 +1,9 @@
+# Machine-assisted development instructions
+
+Retrieve and apply the current accepted architecture instructions, development protocol and applicable accepted decisions and standards (entries *Architecture instructions*, *Development protocol* and the decision rows in [RESOURCES.md](RESOURCES.md)). Use the approved conceptual design and this repository's [CONTRACT.md](CONTRACT.md) to establish ownership, scope and interfaces. Consume other artefacts only through their published public contracts.
+
+Work within the authorised scope; preserve unrelated work and report evidence, limitations and material decisions in the owning pull request. Do not execute tests or builds, merge protected branches, or change accepted architecture without explicit authorisation. Do not invent missing contracts or claim unverified functionality. Keep repository-specific instructions limited to genuine local requirements.
+
+## Temporal Gateway
+
+Framework-independent infrastructure adapter, not a Nuxt capability, Scheduler, business workflow engine or infrastructure provisioner. Preserve current root, client-only, worker and optional Nuxt exports. Implement approved TG-01–05 through the target contract; keep SDK types private, credentials role-scoped, qualified time mandatory, uncertain mutations durably fenced and business decisions with source owners. Only host supplies protected resources and current authority; no direct provider database access. Optional operations presentation is Reader-only. Do not create a capability manifest requirement or artificial framework dependency. Record caused storage and independent Node, real secured provider and optional Nuxt acceptance evidence at the applicable gate. Keep existing mapping and implementation status distinct from target. See CONTRACT.md and RESOURCES.md. No tests, builds, CI or merge without owner authorisation.

@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "artefact": "temporal-gateway",
+  "requirements": [
+    {
+      "id": "secured-temporal",
+      "kind": "temporal",
+      "port": "TechnicalProviderV1 role-scoped secured Temporal binding; legacy DesktopConnection",
+      "contract": "CONTRACT.md",
+      "compatibility": "H2 protected descriptor and actual installation/role/namespace; exact installed lock revision, server/image identity, SDK candidate 1.24.0, Node >=26, accepted selected feature/replay evidence and current trust; refuse absent/mismatched evidence. Other environments need own accepted equivalent.",
+      "optional": false,
+      "failureBehavior": "Refuse invalid configuration/authority; degraded or unknown, preserve pending claims; no plaintext or substitute engine."
+    },
+    {
+      "id": "qualified-utc",
+      "kind": "utc-assurance",
+      "port": "HostV1.now / QualifiedClock",
+      "contract": "CONTRACT.md",
+      "compatibility": "Infrastructure current qualified UTC assurance and independent Clock required provider mode.",
+      "optional": false,
+      "failureBehavior": "Before mutation refuse; after possible effect unknown; drain on invalid credential qualification."
+    },
+    {
+      "id": "operation-ledger",
+      "kind": "durable-ledger",
+      "port": "OperationLedgerV1 (legacy OperationLedger)",
+      "contract": "CONTRACT.md",
+      "compatibility": "Host/source-owned atomic durable conditional claims, revisions, fences and evidence; required for Writer and recovery; not a Temporal database or shared business schema.",
+      "optional": true,
+      "absenceBehavior": "Reader and Worker lifecycle without mutation may operate; Writer and recovery refuse activation.",
+      "failureBehavior": "Uncertain claim or recording keeps fence, prohibits provider mutation without confirmed exclusive claim."
+    }
+  ]
+}
