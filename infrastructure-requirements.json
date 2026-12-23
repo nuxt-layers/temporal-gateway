@@ -7,7 +7,7 @@
       "kind": "temporal",
       "port": "TechnicalProviderV1 role-scoped secured Temporal binding; legacy DesktopConnection",
       "contract": "CONTRACT.md",
-      "compatibility": "Infrastructure accepted H2 owner/role mTLS and namespace-scoped JWT; existing Temporal SDK 1.24.0 candidate; verify exact server SDK feature and replay compatibility for selected environment.",
+      "compatibility": "H2 protected descriptor and actual installation/role/namespace; exact installed lock revision, server/image identity, SDK candidate 1.24.0, Node >=26, accepted selected feature/replay evidence and current trust; refuse absent/mismatched evidence. Other environments need own accepted equivalent.",
       "optional": false,
       "failureBehavior": "Refuse invalid configuration/authority; degraded or unknown, preserve pending claims; no plaintext or substitute engine."
     },
